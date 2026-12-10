@@ -222,13 +222,21 @@ export class VASTTracker extends EventEmitter {
     }
 
     if (this.assetDuration > 0) {
-      const percent = Math.round((progress / this.assetDuration) * 100);
+      const percent = (progress * 100) / this.assetDuration;
       const events = [];
       if (progress > 0) {
         events.push('start');
-        for (let i = this.lastPercentage; i < percent; i++) {
-          events.push(`progress-${i + 1}%`);
-        }
+        const percentages = Object.keys(this.trackingEvents)
+          .filter((name) => name.startsWith('progress-') && name.endsWith('%'))
+          .map((name) => ({
+            name,
+            offset: Number(name.slice('progress-'.length, -1)),
+          }))
+          .filter(
+            ({ offset }) => this.lastPercentage < offset && offset <= percent
+          )
+          .sort((a, b) => a.offset - b.offset);
+        events.push(...percentages.map(({ name }) => name));
         events.push(`progress-${progress}`);
         for (const quartile in this.quartiles) {
           if (
@@ -238,8 +246,8 @@ export class VASTTracker extends EventEmitter {
             this._alreadyTriggeredQuartiles[quartile] = true;
           }
         }
-        this.lastPercentage = percent;
       }
+      this.lastPercentage = percent;
       events.forEach((eventName) => {
         this.track(eventName, { macros, once: trackOnce });
       });
@@ -803,7 +811,7 @@ export class VASTTracker extends EventEmitter {
     const eventTime = parseFloat(eventName.split('-')[1]);
 
     const progressEvents = Object.entries(this.trackingEvents)
-      .filter(([key]) => key.startsWith('progress-'))
+      .filter(([key]) => key.startsWith('progress-') && !key.endsWith('%'))
       .map(([key, value]) => ({
         name: key,
         time: parseFloat(key.split('-')[1]),
