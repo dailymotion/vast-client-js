@@ -517,9 +517,77 @@ describe('VASTTracker', function () {
       });
     });
 
+    describe('progress tracking offsets', () => {
+      it('dispatches crossed percentages in order on the first update', () => {
+        const later = ['https://example.com/later'];
+        const earlier = ['https://example.com/earlier'];
+        vastTracker.setDuration(200);
+        vastTracker.trackingEvents = {
+          'progress-25%': later,
+          'progress-12.5%': earlier,
+        };
+
+        vastTracker.setProgress(51);
+        expect(spyTrackUrl.mock.calls.map(([urls]) => urls)).toEqual([
+          earlier,
+          later,
+        ]);
+      });
+
+      it.each([true, false])(
+        'sends each URL at its offset (trackOnce=%s)',
+        (once) => {
+          const seconds = ['https://example.com/seconds'];
+          const quarter = [
+            'https://example.com/quarter',
+            'https://example.com/other-quarter',
+          ];
+          const end = ['https://example.com/end'];
+          const midpoint = ['https://example.com/midpoint'];
+          vastTracker.setDuration(200);
+          vastTracker.trackingEvents = {
+            'progress-25.125': seconds,
+            'progress-25%': quarter,
+            'progress-100%': end,
+            midpoint,
+          };
+          const advance = (time) => vastTracker.setProgress(time, {}, once);
+          const sent = () => spyTrackUrl.mock.calls.map(([urls]) => urls);
+          advance(0);
+          advance(26);
+          advance(49.9);
+          expect(sent()).toEqual([seconds]);
+          advance(50);
+          advance(51);
+          expect(sent()).toEqual([seconds, quarter]);
+          advance(100);
+          advance(199.9);
+          expect(sent()).toEqual([seconds, quarter, midpoint]);
+          advance(200);
+          advance(200);
+          expect(sent()).toEqual([seconds, quarter, midpoint, end]);
+
+          spyTrackUrl.mockClear();
+          advance(10);
+          advance(51);
+          if (once) {
+            expect(sent()).toEqual([]);
+          } else {
+            expect(sent()).toHaveLength(2);
+            expect(sent()).toEqual(expect.arrayContaining([quarter, seconds]));
+          }
+        }
+      );
+    });
+
     describe('#setProgress', () => {
       beforeEach(() => {
         vastTracker.assetDuration = 10;
+        for (const offset of [2, 3, 4, 50]) {
+          vastTracker.trackingEvents[`progress-${offset}%`] = [
+            `https://example.com/progress/${offset}`,
+          ];
+        }
         vastTracker.setProgress(5);
       });
 
@@ -588,12 +656,12 @@ describe('VASTTracker', function () {
       });
 
       it('should also calls track for previous missing percentages', () => {
-        vastTracker.lastPercentage = 1;
-        expect(spyTrack.mock.calls).toContainEqual(
-          ['progress-2%', expect.anything()],
-          ['progress-3%', expect.anything()],
-          ['progress-4%', expect.anything()]
-        );
+        for (const offset of [2, 3, 4]) {
+          expect(spyTrack).toHaveBeenCalledWith(
+            `progress-${offset}%`,
+            expect.anything()
+          );
+        }
       });
 
       it('should emit TRACKER-error if progress is invalid', () => {
